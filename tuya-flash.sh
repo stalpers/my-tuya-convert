@@ -21,6 +21,13 @@
 #
 set -euo pipefail
 
+# iw/ip/hostapd/dnsmasq live in /usr/sbin, which a normal user's PATH often
+# omits - setup_checks.sh then fails with "iw: command not found" even though
+# the tool is installed (it is found under sudo, where root has sbin on PATH).
+# Put the sbin dirs on PATH up front; child processes (start_flash.sh,
+# setup_checks.sh, ...) inherit it.
+export PATH="/usr/sbin:/sbin:$PATH"
+
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 # --- defaults (env vars are read as defaults; a flag overrides its env var) --
