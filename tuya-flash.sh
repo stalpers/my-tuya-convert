@@ -88,13 +88,6 @@ done
 : "${VENV:=$TUYA_DIR/.venv}"
 
 # --- constants --------------------------------------------------------------
-# Python scripts whose shebang we re-point at the venv interpreter.
-PY_SCRIPTS=(
-  psk-frontend.py
-  fake-registration-server.py
-  tuya-discovery.py
-  smartconfig/main.py
-)
 # PyPI deps from install_prereq.sh (sslpsk is built from git; needs the apt
 # build deps libssl-dev / python3-dev below).
 PY_DEPS=(paho-mqtt tornado pycryptodomex "git+https://github.com/drbild/sslpsk.git")
@@ -179,16 +172,22 @@ log "installing Python deps into the venv (no system-wide pip) ..."
 "$VENV/bin/python3" -m pip install --upgrade pip wheel setuptools
 "$VENV/bin/python3" -m pip install --upgrade "${PY_DEPS[@]}"
 
-log "re-pointing script shebangs at the venv interpreter ..."
-for f in "${PY_SCRIPTS[@]}"; do
-  p="$TUYA_DIR/$f"
-  if [ -f "$p" ]; then
+# sslpsk is what actually gates the flash (scripts/psk-frontend.py). Fail loudly
+# here rather than deep inside start_flash.sh if its C extension did not build.
+"$VENV/bin/python3" -c "import sslpsk" 2>/dev/null \
+  || die "sslpsk is not importable in the venv - its build failed (needs libssl-dev + python3-dev). See the pip output above."
+
+# Re-point the shebang of EVERY *.py in the checkout at the venv interpreter.
+# The scripts live under scripts/ (and scripts/smartconfig/), so a find is more
+# robust than a hand-maintained path list. The absolute venv path works under
+# sudo, where an activated venv on PATH would be dropped by secure_path.
+log "re-pointing *.py shebangs at the venv interpreter ..."
+while IFS= read -r p; do
+  if head -1 "$p" 2>/dev/null | grep -qE '^#!.*python'; then
     sed -i "1s|^#!.*python.*|#!$VENV/bin/python3|" "$p"
-    log "  $f -> $VENV/bin/python3"
-  else
-    warn "  $f not found (skipped)"
+    log "  ${p#"$TUYA_DIR"/} -> venv"
   fi
-done
+done < <(find "$TUYA_DIR" -name '*.py' -not -path "$VENV/*")
 
 # ---------------------------------------------------------------------------
 # 1) WLAN adapter -> config.txt
